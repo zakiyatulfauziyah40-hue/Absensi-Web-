@@ -66,6 +66,11 @@ td select,td input{padding:6px 10px;font-size:13px;border-radius:8px}
 .empty{padding:30px;text-align:center;opacity:.8}
 .form{max-width:440px;margin:auto;display:grid;gap:12px}.form input{width:100%}
 #qrOut{text-align:center;margin-top:20px}#qrOut canvas{max-width:260px;width:100%;border-radius:12px}#dMsg{text-align:center;margin-top:6px;min-height:22px}
+.qgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px}
+.qcard{background:var(--glass);border:1px solid var(--line);border-radius:16px;padding:12px;text-align:center}
+.qcard canvas{width:100%;border-radius:10px;background:#fff}
+.qcard small{display:block;opacity:.75;margin:6px 0 8px}
+.qcard .btn{padding:6px 12px;font-size:13px}
 .stk{position:fixed;z-index:50;pointer-events:none;user-select:none;font-size:36px;filter:drop-shadow(0 3px 6px rgba(124,58,237,.3));animation:flo 4s ease-in-out infinite}
 .stk.s1{top:12px;right:16px}.stk.s2{bottom:14px;right:18px;font-size:42px;animation-delay:.8s}
 .stk.s3{bottom:16px;left:14px;animation-delay:1.6s}.stk.s4{top:14px;right:64px;font-size:32px;animation-delay:2.4s}
@@ -94,6 +99,7 @@ td select,td input{padding:6px 10px;font-size:13px;border-radius:8px}
     <div class="brand"><h2>SMKN 1 GS</h2><small>Absensi Siswa</small><div class="deco" style="font-size:18px;letter-spacing:3px">🪻🪻💜🌼</div></div>
     <button class="nav on" data-t="scan"><span>📷</span><b>Scanner</b></button>
     <button class="nav" data-t="buat"><span>🪪</span><b>Buat QR</b></button>
+    <button class="nav" data-t="galeri"><span>🗂️</span><b>Galeri QR</b></button>
     <button class="nav" data-t="guru"><span>👩‍🏫</span><b>Guru</b></button>
     <button class="nav" data-t="admin"><span>📊</span><b>Admin</b></button>
   </aside>
@@ -116,6 +122,16 @@ td select,td input{padding:6px 10px;font-size:13px;border-radius:8px}
         <div id="dMsg"></div>
         <div id="qrOut"></div>
       </div>
+    </section>
+
+    <section id="galeri" class="hide">
+      <div class="top"><div><h2>Galeri QR Siswa</h2><small id="qInfo">Semua siswa terdaftar, QR dibuat otomatis dari NIS</small></div></div>
+      <div class="bar">
+        <select id="qF"></select>
+        <input id="qQ" placeholder="🔍 Cari nama / NIS">
+      </div>
+      <div id="qGrid" class="qgrid"></div>
+      <div style="text-align:center;margin-top:16px"><button id="qMore" class="btn hide">Muat lebih banyak</button></div>
     </section>
 
     <section id="guru" class="hide">
@@ -179,10 +195,10 @@ async function masuk(){
 $('pw').addEventListener('keydown', e => e.key === 'Enter' && masuk());
 
 document.querySelectorAll('.nav').forEach(b => b.onclick = () => {
-  const t = b.dataset.t; (t === 'scan' || t === 'buat') ? tab(t) : akses(t);
+  const t = b.dataset.t; (t === 'scan' || t === 'buat') ? tab(t) : t === 'galeri' ? aksesGaleri() : akses(t);
 });
 function tab(n){
-  ['scan','buat','guru','admin'].forEach(x => $(x).classList.toggle('hide', x !== n));
+  ['scan','buat','galeri','guru','admin'].forEach(x => $(x).classList.toggle('hide', x !== n));
   document.querySelectorAll('.nav').forEach(b => b.classList.toggle('on', b.dataset.t === n));
   if (n === 'buat') muatDatalist();
   if (n === 'scan') mulaiScan(); else if (qr){ qr.stop().catch(()=>{}); qr = null; }
@@ -232,12 +248,14 @@ async function daftar(){
   const nis = $('dN').value.trim(), nama = $('dNm').value.trim(), kelas = $('dK').value.trim();
   $('qrOut').innerHTML = ''; $('dMsg').textContent = 'Memproses...';
   try{
-    const r = await api({a:'daftar',t:tokens.petugas,nis,nama,kelas});
+    // gambar QR ikut dikirim agar tersimpan otomatis di kolom QR sheet Siswa
+    const qrImg = nis && nama ? buatCanvasQR(nis, nama).toDataURL('image/png') : '';
+    const r = await api({a:'daftar',t:tokens.petugas,nis,nama,kelas,qr:qrImg});
     $('dMsg').textContent = (r.ok ? '✅ ' : '⚠️ ') + r.msg;
     if (r.ok){ gambarQR(r.nis, nama); $('dl').innerHTML = ''; }
   }catch(e){ $('dMsg').textContent = '⚠️ ' + e.message; }
 }
-function gambarQR(nis, nama){
+function buatCanvasQR(nis, nama){
   const q = qrcode(0,'M'); q.addData(nis); q.make();
   const n = q.getModuleCount(), px = 8, m = 4, W = (n + 2*m) * px, H = W + 64;
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
@@ -247,11 +265,59 @@ function gambarQR(nis, nama){
   g.fillStyle = '#4c1d95'; g.textAlign = 'center';
   g.font = 'bold 22px sans-serif'; g.fillText(nama.length > 28 ? nama.slice(0,27) + '…' : nama, W/2, W + 8);
   g.font = '18px sans-serif'; g.fillText('NIS ' + nis, W/2, W + 36);
+  return cv;
+}
+function gambarQR(nis, nama){
+  const cv = buatCanvasQR(nis, nama);
   const a = document.createElement('a');
   a.href = cv.toDataURL('image/png'); a.download = 'QR-' + nis + '.png';
   a.className = 'btn'; a.textContent = '⬇ Unduh QR Code'; a.style.cssText = 'display:inline-block;margin-top:14px;padding:10px 18px;border-radius:12px;text-decoration:none';
   $('qrOut').append(cv, document.createElement('br'), a);
 }
+
+/* ---------- GALERI QR ---------- */
+let dataQR = [], qShown = 0;
+const QPAGE = 60;
+async function aksesGaleri(){
+  let role = tokens.guru ? 'guru' : tokens.admin ? 'admin' : null;
+  if (!role){
+    const p = prompt('Sandi guru:'); if (!p) return;
+    try{ const r = await login('guru',p); if (!r.ok) return alert(r.msg); role = 'guru'; }
+    catch(e){ return alert('Gagal: ' + e.message); }
+  }
+  tab('galeri');
+  $('qGrid').innerHTML = '<div class="empty">Memuat data siswa...</div>';
+  try{
+    const r = await api({a:'monitor',t:tokens[role],f:'ALL',tgl:hariIni()});  // pakai aksi yang sudah ada, tanpa perlu deploy ulang
+    dataQR = r.data;
+    const kelas = [...new Set(dataQR.map(s => s.kelas))].sort();
+    $('qF').innerHTML = '<option value="ALL">Semua Siswa</option>' + kelas.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    tampilQR(true);
+  }catch(e){ $('qGrid').innerHTML = `<div class="empty">⚠️ ${esc(e.message)}</div>`; }
+}
+function tampilQR(reset){
+  const q = $('qQ').value.toLowerCase(), f = $('qF').value;
+  const d = dataQR.filter(s => (f === 'ALL' || s.kelas === f) && (!q || s.nama.toLowerCase().includes(q) || s.nis.includes(q)));
+  if (reset){ $('qGrid').innerHTML = ''; qShown = 0; }
+  $('qInfo').textContent = d.length + ' siswa · QR dibuat otomatis dari NIS';
+  if (!d.length){ $('qGrid').innerHTML = '<div class="empty">Tidak ada siswa.</div>'; $('qMore').classList.add('hide'); return; }
+  d.slice(qShown, qShown + QPAGE).forEach(s => {
+    const cv = buatCanvasQR(s.nis, s.nama);
+    const card = document.createElement('div'); card.className = 'qcard';
+    const small = document.createElement('small'); small.textContent = s.kelas;
+    const a = document.createElement('button'); a.className = 'btn'; a.textContent = '⬇ Unduh';
+    a.onclick = () => cv.toBlob(b => {
+      const l = document.createElement('a'); l.href = URL.createObjectURL(b); l.download = 'QR-' + s.nis + '.png';
+      l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 1000);
+    });
+    card.append(cv, small, a); $('qGrid').append(card);
+  });
+  qShown = Math.min(qShown + QPAGE, d.length);
+  $('qMore').classList.toggle('hide', qShown >= d.length);
+  $('qMore').onclick = () => tampilQR(false);
+}
+$('qF').onchange = () => tampilQR(true);
+$('qQ').oninput = () => tampilQR(true);
 
 /* ---------- GURU ---------- */
 let dataGuru = [];
